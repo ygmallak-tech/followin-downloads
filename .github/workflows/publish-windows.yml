@@ -1,0 +1,40 @@
+# Puts the Windows installer of the Followin app on this repository's Releases page, so the download
+# button on followin.ae can point here instead of serving the file from our own site (2026-12-01).
+# Run it by hand (Actions -> this workflow -> Run workflow) with the address of a new installer.
+name: Publish Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "https address of Followly-Setup.exe to publish"
+        required: true
+        default: "https://followin.ae/download/Followly-Setup.exe"
+  push:
+    branches: [main]
+    paths: [".github/workflows/publish-windows.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE: ${{ inputs.source || 'https://followin.ae/download/Followly-Setup.exe' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the installer
+        run: |
+          case "$SOURCE" in https://*) ;; *) echo "the address must start with https://"; exit 1 ;; esac
+          curl --fail --location --silent --show-error --max-time 300 --output Followly-Setup.exe "$SOURCE"
+          size=$(stat -c %s Followly-Setup.exe)
+          # a real Windows program starts with "MZ"; a web page or an error text does not
+          if [ "$(head -c 2 Followly-Setup.exe)" != "MZ" ] || [ "$size" -lt 500000 ]; then echo "this is not an installer ($size bytes)"; exit 1; fi
+          sha256sum Followly-Setup.exe | tee SHA256.txt
+      - name: Publish it as the latest release
+        run: |
+          tag="win-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$tag" Followly-Setup.exe SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Followin for Windows" --notes "Installer for the Followin desktop app. SHA-256: $(cut -d' ' -f1 SHA256.txt)"
